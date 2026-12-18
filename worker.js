@@ -435,7 +435,7 @@ body.light{
 }
 *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
 body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh}
-.wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; height:100dvh; display:flex; flex-direction:column; overflow:hidden}
+.wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; height:100dvh; display:flex; flex-direction:column; overflow:hidden; position:fixed; top:0; left:0; right:0}
 #screen-home,#screen-setup,#screen-saved,#screen-page{overflow-y:auto;flex:1;min-height:0}
 #screen-chat{min-height:0}
 .chathead,.inputbar{flex-shrink:0}
@@ -1116,6 +1116,16 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 
   applyTheme();
   applySound();
+  function fitHeight(){
+    var h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    document.querySelector(".wrap").style.height = h + "px";
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener("resize", fitHeight);
+    window.visualViewport.addEventListener("scroll", fitHeight);
+  }
+  window.addEventListener("resize", fitHeight);
+  fitHeight();
   connect();
   setInterval(function(){ send({t:"ping"}); }, 25000);
 })();
