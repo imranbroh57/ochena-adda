@@ -425,16 +425,16 @@ const HTML = `<!DOCTYPE html>
 <meta name="description" content="Anonymous random text chat. No signup, zero history. একজন অচেনা মানুষের সাথে কথা বলুন।">
 <style>
 :root{
-  --bg:#16121f; --card:#221b33; --card2:#2a2140; --text:#f4f1ff; --muted:#a79fc0;
-  --purple:#7c3aed; --purple2:#9d5cff; --yellow:#facc15; --green:#22c55e;
-  --bubble-me:#7c3aed; --bubble-them:#2e2750; --border:#372d55; --danger:#f43f5e;
+  --bg:#0a0a0a; --card:#141414; --card2:#1e1e1e; --text:#f5f5f5; --muted:#a3a3a3;
+  --purple:#f5c518; --purple2:#ffd83d; --yellow:#f5c518; --green:#22c55e;
+  --bubble-me:#171204; --bubble-them:#1c1c1c; --border:#2b2b2b; --danger:#f43f5e;
 }
 body.light{
-  --bg:#f3f0ff; --card:#ffffff; --card2:#efe9ff; --text:#1d1730; --muted:#6b6390;
-  --bubble-them:#e9e2ff; --border:#ddd2ff;
+  --bg:#faf7ef; --card:#ffffff; --card2:#f3ecd9; --text:#1c1a14; --muted:#6f6a5c;
+  --bubble-me:#fdf3d7; --bubble-them:#f0ead8; --border:#e3d9bd;
 }
 *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
-body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh}
+body{background:radial-gradient(600px 400px at 110% -10%, rgba(245,197,24,.13), transparent 60%),radial-gradient(500px 380px at -20% 110%, rgba(245,197,24,.09), transparent 60%),var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh}
 .wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; height:100dvh; display:flex; flex-direction:column; overflow:hidden; position:fixed; top:0; left:0; right:0}
 #screen-home,#screen-setup,#screen-saved,#screen-page{overflow-y:auto;flex:1;min-height:0}
 #screen-chat{min-height:0}
@@ -444,7 +444,7 @@ body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-syste
 .card{background:var(--card);border:1px solid var(--border);border-radius:26px;padding:26px 22px}
 .logo{display:flex;align-items:center;gap:0;margin-bottom:12px}
 .logo .c1,.logo .c2{width:44px;height:44px;border-radius:50%}
-.logo .c1{background:var(--purple)}
+.logo .c1{background:#3a3a3a}
 .logo .c2{background:var(--yellow);margin-left:-16px;opacity:.95}
 .brand{color:var(--muted);font-weight:700;font-size:17px;margin-bottom:14px}
 h1{font-size:38px;line-height:1.15;margin-bottom:12px}
@@ -452,7 +452,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .online{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:20px}
 .dot{width:11px;height:11px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
 .online b{font-size:19px}
-.startbtn{width:100%;padding:18px;border:none;border-radius:999px;background:linear-gradient(90deg,var(--purple),var(--purple2));color:#fff;font-size:19px;font-weight:800;cursor:pointer}
+.startbtn{width:100%;padding:18px;border:none;border-radius:999px;background:var(--yellow);color:#141000;font-size:19px;font-weight:800;cursor:pointer}
 .startbtn:disabled{opacity:.4;cursor:not-allowed}
 .badge{display:inline-flex;align-items:center;gap:7px;background:var(--card2);color:var(--yellow);border:1px solid var(--border);padding:8px 16px;border-radius:999px;font-weight:700;margin:18px auto 14px}
 .center{text-align:center}
@@ -495,7 +495,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .overcard h3{font-size:18px;margin-bottom:15px}
 .overcard .row{display:flex;gap:10px;margin-bottom:10px}
 .overcard .row button{flex:1;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:16px;font-weight:800;cursor:pointer}
-.overcard .row button.primary{background:linear-gradient(90deg,var(--purple),var(--purple2));color:#fff;border:none}
+.overcard .row button.primary{background:var(--yellow);color:#141000;border:none}
 .overcard .savebtn{width:100%;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:15.5px;font-weight:700;cursor:pointer}
 #captcha-box{margin:0 0 16px;display:flex;justify-content:center}
 .menuwrap{position:relative}
@@ -505,16 +505,21 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .menu button.danger{color:var(--danger)}
 .msgs{flex:1;overflow-y:auto;padding:16px 2px;display:flex;flex-direction:column;gap:8px;min-height:0}
 .bubble{max-width:78%;padding:11px 15px;border-radius:20px;font-size:16px;line-height:1.45;word-wrap:break-word;white-space:pre-wrap}
-.bubble.me{align-self:flex-end;background:var(--bubble-me);color:#fff;border-bottom-right-radius:6px}
-.bubble.them{align-self:flex-start;background:var(--bubble-them);border-bottom-left-radius:6px}
+.bubble.me{align-self:flex-end;background:var(--bubble-me);color:var(--text);border:1.5px solid var(--yellow);border-bottom-right-radius:6px}
+.bubble.them{align-self:flex-start;background:var(--bubble-them);border:1px solid var(--border);border-bottom-left-radius:6px}
 .sys{align-self:center;color:var(--muted);font-size:13.5px;text-align:center;padding:6px 10px}
+.btime{display:block;text-align:right;font-size:11.5px;color:var(--muted);margin-top:3px}
+.btime .tick{color:var(--yellow);font-weight:800}
+.emojibtn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:20px;cursor:pointer}
+.emojirow{display:flex;gap:2px;flex-wrap:wrap;padding:8px 2px 0}
+.emojirow button{background:none;border:none;font-size:24px;cursor:pointer;padding:4px}
 .seen{align-self:flex-end;color:var(--muted);font-size:12px;margin-top:-4px}
 .typing{color:var(--muted);font-size:13.5px;padding:2px 4px;min-height:20px}
 .inputrow{display:flex;gap:9px;padding-top:10px;border-top:1px solid var(--border);align-items:center}
 .nextbtn{padding:13px 18px;border-radius:999px;border:2px solid var(--yellow);background:transparent;color:var(--yellow);font-weight:800;font-size:15px;cursor:pointer}
-.nextbtn.confirm{background:var(--yellow);color:#1d1730}
+.nextbtn.confirm{background:var(--yellow);color:#141000}
 .inputrow input{flex:1;padding:14px 16px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:16px;outline:none;min-width:0}
-.sendbtn{width:50px;height:50px;flex:0 0 auto;border-radius:50%;border:none;background:var(--purple);color:#fff;font-size:20px;cursor:pointer}
+.sendbtn{width:50px;height:50px;flex:0 0 auto;border-radius:50%;border:none;background:var(--yellow);color:#141000;font-size:20px;cursor:pointer}
 .spinner{width:46px;height:46px;border:5px solid var(--border);border-top-color:var(--yellow);border-radius:50%;margin:60px auto 18px;animation:spin 0.9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .saveditem{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-bottom:10px}
@@ -613,8 +618,10 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     </div>
     <div class="msgs" id="msgs"></div>
     <div class="typing" id="typing"></div>
+    <div class="emojirow hidden" id="emojirow"></div>
     <div class="inputrow">
-      <button class="nextbtn" id="btn-next">Next</button>
+      <button class="nextbtn" id="btn-next">Next ▶</button>
+      <button class="emojibtn" id="btn-emoji">😊</button>
       <input id="input" type="text" placeholder="Type a message…" maxlength="1000" autocomplete="off">
       <button class="sendbtn" id="btn-send">➤</button>
     </div>
@@ -826,7 +833,11 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     wrap.className = "bwrap " + who;
     if(id) wrap.setAttribute("data-mid", id);
     var div = document.createElement("div");
-    div.className = "bubble " + who; div.textContent = text;
+    div.className = "bubble " + who;
+    var span = document.createElement("span"); span.textContent = text;
+    var time = document.createElement("span"); time.className = "btime";
+    time.textContent = new Date().toLocaleTimeString("en-US", {hour:"numeric", minute:"2-digit"});
+    div.appendChild(span); div.appendChild(time);
     wrap.appendChild(div);
     if(id){
       var pressTimer = null;
@@ -843,9 +854,14 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     $("msgs").appendChild(wrap); scrollMsgs();
   }
   function showSeen(){
-    var old = document.querySelector(".seen"); if(old) old.remove();
-    var div = document.createElement("div"); div.className = "seen"; div.textContent = "Seen";
-    $("msgs").appendChild(div); scrollMsgs();
+    var mine = document.querySelectorAll(".bwrap.me .btime");
+    if(!mine.length) return;
+    var last = mine[mine.length - 1];
+    if(!last.querySelector(".tick")){
+      var tick = document.createElement("span");
+      tick.className = "tick"; tick.textContent = " ✓✓";
+      last.appendChild(tick);
+    }
   }
   function scrollMsgs(){ var m = $("msgs"); m.scrollTop = m.scrollHeight; }
 
@@ -862,7 +878,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     setStatus("connected");
     $("msgs").innerHTML = "";
     addSys("You are now chatting with a random stranger. Say hi! 👋");
-    addSys("কখনো নিজের phone number, ঠিকানা বা personal তথ্য দেবেন না।");
+    addSys("🛡️ কখনো নিজের phone number, ঠিকানা বা personal তথ্য দেবেন না।");
     playMsgSound();
     notify("অচেনা আড্ডা", "Stranger connected! Say hi 👋");
     $("input").focus();
@@ -1004,7 +1020,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   };
   function resetNext(){
     nextArmed = false;
-    $("btn-next").textContent = "Next";
+    $("btn-next").textContent = "Next ▶";
     $("btn-next").classList.remove("confirm");
   }
 
@@ -1114,6 +1130,13 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   });
   $("page-back").onclick = function(){ show("screen-home"); };
 
+  var EMOJIS = ["😂","❤️","😍","😊","😮","😢","😡","👍","🙏","🔥","😎","🤔","😴","🥺","💯","🎉"];
+  EMOJIS.forEach(function(e){
+    var b = document.createElement("button"); b.textContent = e;
+    b.onclick = function(){ $("input").value += e; $("input").focus(); };
+    $("emojirow").appendChild(b);
+  });
+  $("btn-emoji").onclick = function(){ $("emojirow").classList.toggle("hidden"); };
   applyTheme();
   applySound();
   function fitHeight(){
