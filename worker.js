@@ -190,6 +190,23 @@ export class Lobby {
     const s = this.sessions.get(ws);
     if (!s) return;
     if (this.bans.has(s.cid)) { this.send(ws, { t: "banned" }); return; }
+    // Optional Cloudflare Turnstile captcha (active only if keys are set)
+    if (this.env.TURNSTILE_SECRET && !s.verified) {
+      let ok = false;
+      try {
+        const form = new FormData();
+        form.append("secret", this.env.TURNSTILE_SECRET);
+        form.append("response", String(data.captcha || ""));
+        const res = await fetch(
+          "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+          { method: "POST", body: form }
+        );
+        const out = await res.json();
+        ok = !!out.success;
+      } catch (e) { ok = false; }
+      if (!ok) { this.send(ws, { t: "captcha_fail" }); return; }
+      s.verified = true;
+    }
     s.gender = data.gender === "female" ? "female" : "male";
     s.interest = ["male", "female", "both"].includes(data.interest) ? data.interest : "both";
     s.scope = data.scope === "bd" ? "bd" : "world";
@@ -217,10 +234,11 @@ export class Lobby {
     }
     s.msgTimes.push(now);
     text = maskBadWords(text);
-    s.buffer.push({ from: s.cid, text, ts: now });
+    const id = String(data.id || "").slice(0, 40);
+    s.buffer.push({ id, from: s.cid, text, ts: now });
     if (s.buffer.length > BUFFER_CAP) s.buffer.shift();
-    this.send(s.partner, { t: "msg", text });
-    this.send(ws, { t: "sent" });
+    this.send(s.partner, { t: "msg", id, text });
+    this.send(ws, { t: "sent", id });
   }
 
   async handleReport(ws) {
@@ -266,6 +284,13 @@ export class Lobby {
       case "seen":
         if (s.partner) this.send(s.partner, { t: "seen" });
         break;
+      case "react": {
+        const allowed = ["❤️", "😂", "😮", "😢", "😡", "👍"];
+        const emoji = allowed.includes(data.emoji) ? data.emoji : null;
+        const id = String(data.id || "").slice(0, 40);
+        if (s.partner && id) this.send(s.partner, { t: "react", id, emoji });
+        break;
+      }
       case "next":
         this.unpair(s, true);
         await this.handleFind(ws, {
@@ -379,7 +404,11 @@ export default {
       return stub.fetch(request);
     }
     if (url.pathname === "/" || url.pathname === "/index.html") {
-      return new Response(HTML, {
+      const page = HTML.replace(
+        "__TURNSTILE_SITE_KEY__",
+        env.TURNSTILE_SITE_KEY || ""
+      );
+      return new Response(page, {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
@@ -442,10 +471,30 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .opt.sel{border-color:var(--purple2);background:var(--card2)}
 .agree{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:16px;margin:18px 0;font-size:15.5px;line-height:1.5;cursor:pointer}
 .agree input{width:24px;height:24px;margin-top:2px;accent-color:var(--purple)}
-.chathead{display:flex;align-items:center;gap:10px;padding:6px 0 12px;border-bottom:1px solid var(--border)}
-.chathead .st{flex:1}
-.chathead .st b{font-size:17px;display:block}
-.chathead .st span{color:var(--muted);font-size:13.5px}
+.chathead{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:13px 16px;margin-bottom:6px}
+.chathead .st{flex:1;min-width:0}
+.chathead .st b{font-size:17px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chathead .st span{color:var(--muted);font-size:13.5px;display:flex;align-items:center;gap:6px}
+.chathead .st .dot{width:9px;height:9px}
+.bwrap{position:relative;max-width:78%}
+.bwrap.me{align-self:flex-end}
+.bwrap.them{align-self:flex-start}
+.bwrap .bubble{max-width:100%}
+.reactbadge{position:absolute;bottom:-11px;background:var(--card2);border:1px solid var(--border);border-radius:999px;padding:1px 7px;font-size:14px;line-height:1.5}
+.bwrap.me .reactbadge{left:-8px}
+.bwrap.them .reactbadge{right:-8px}
+.reactpicker{position:absolute;bottom:calc(100% + 8px);background:var(--card);border:1px solid var(--border);border-radius:999px;padding:5px 8px;display:flex;gap:2px;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:15}
+.bwrap.me .reactpicker{right:0}
+.bwrap.them .reactpicker{left:0}
+.reactpicker button{background:none;border:none;font-size:23px;cursor:pointer;padding:3px 5px;border-radius:50%}
+.sys.red{color:var(--danger);font-weight:700;font-size:15px}
+.overcard{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:20px 18px;text-align:center;margin-top:10px}
+.overcard h3{font-size:18px;margin-bottom:15px}
+.overcard .row{display:flex;gap:10px;margin-bottom:10px}
+.overcard .row button{flex:1;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:16px;font-weight:800;cursor:pointer}
+.overcard .row button.primary{background:linear-gradient(90deg,var(--purple),var(--purple2));color:#fff;border:none}
+.overcard .savebtn{width:100%;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:15.5px;font-weight:700;cursor:pointer}
+#captcha-box{margin:0 0 16px;display:flex;justify-content:center}
 .menuwrap{position:relative}
 .menu{position:absolute;right:0;top:48px;background:var(--card);border:1px solid var(--border);border-radius:16px;min-width:240px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:20;overflow:hidden}
 .menu button{display:block;width:100%;text-align:left;background:none;border:none;color:var(--text);padding:14px 18px;font-size:15.5px;cursor:pointer;border-bottom:1px solid var(--border)}
@@ -538,6 +587,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     </div>
 
     <label class="agree"><input type="checkbox" id="agree"><span>I am <b>18 or older</b> and agree to the rules, Terms and Privacy Policy.</span></label>
+    <div id="captcha-box"></div>
     <button class="startbtn" id="btn-go" disabled>Start chatting</button>
   </div>
 
@@ -545,7 +595,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   <div id="screen-chat" class="hidden" style="display:flex;flex-direction:column;flex:1">
     <div class="chathead">
       <div class="logo" style="margin:0"><div class="c1" style="width:30px;height:30px"></div><div class="c2" style="width:30px;height:30px;margin-left:-11px"></div></div>
-      <div class="st"><b id="chat-title">অচেনা আড্ডা</b><span id="chat-status">Connecting…</span></div>
+      <div class="st"><b id="chat-title">অচেনা আড্ডা</b><span><span class="dot"></span><b id="chat-online" style="display:inline;font-size:13.5px">–</b>&nbsp;online · <span id="chat-status" style="display:inline">Connecting…</span></span></div>
       <div class="menuwrap">
         <button class="iconbtn" id="btn-menu">⋮</button>
         <div class="menu hidden" id="menu">
@@ -610,6 +660,8 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   var chatLog = [];   // {who:"me"|"them", text}
   var nextArmed = false, nextTimer = null;
   var typingTimer = null, lastTypingSent = 0;
+  var TURNSTILE_SITE_KEY = "__TURNSTILE_SITE_KEY__";
+  var captchaToken = "";
 
   function show(id){
     ["screen-home","screen-setup","screen-chat","screen-saved","screen-page"].forEach(function(s){
@@ -618,16 +670,61 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     if(id === "screen-chat") $("screen-chat").style.display = "flex";
   }
 
-  function beep(){
+  function audioCtx(){
+    if(!audioCtx.ctx) audioCtx.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.ctx.state === "suspended") audioCtx.ctx.resume();
+    return audioCtx.ctx;
+  }
+  function tone(ctx, freq, start, dur, vol, type){
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, start);
+    g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(start); o.stop(start + dur + 0.05);
+  }
+  // Original two-note message sound (Discord-style feel, own composition)
+  function playMsgSound(){
     if(!sound) return;
     try{
-      var ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
-      var o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.type = "sine";
-      g.gain.setValueAtTime(0.12, ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-      o.connect(g); g.connect(ctx.destination);
-      o.start(); o.stop(ctx.currentTime + 0.2);
+      var ctx = audioCtx(), t = ctx.currentTime;
+      tone(ctx, 740, t, 0.16, 0.22);
+      tone(ctx, 1480, t, 0.08, 0.07);
+      tone(ctx, 1108, t + 0.19, 0.35, 0.22);
+      tone(ctx, 2217, t + 0.19, 0.12, 0.06);
+    }catch(e){}
+  }
+  // Sad violin when the stranger leaves (original, user-picked)
+  function playLeftSound(){
+    if(!sound) return;
+    try{
+      var ctx = audioCtx(), t = ctx.currentTime, dur = 1.1;
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      g.connect(ctx.destination);
+      [[1, 1], [2, 0.4], [3, 0.15]].forEach(function(h){
+        var o = ctx.createOscillator(), og = ctx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(587 * h[0], t);
+        o.frequency.exponentialRampToValueAtTime(440 * h[0], t + dur);
+        var lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = 5.5; lg.gain.value = 4 * h[0];
+        lfo.connect(lg); lg.connect(o.frequency);
+        og.gain.value = h[1];
+        o.connect(og); og.connect(g);
+        o.start(t); o.stop(t + dur + 0.05);
+        lfo.start(t); lfo.stop(t + dur + 0.05);
+      });
+    }catch(e){}
+  }
+  function notify(title, body){
+    try{
+      if(document.hidden && "Notification" in window && Notification.permission === "granted"){
+        var n = new Notification(title, { body: body, tag: "ochena-adda" });
+        n.onclick = function(){ window.focus(); n.close(); };
+      }
     }catch(e){}
   }
 
@@ -637,10 +734,27 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     ws.onopen = function(){ wsReady = true; };
     ws.onmessage = function(ev){
       var d; try{ d = JSON.parse(ev.data); }catch(e){ return; }
-      if(d.t === "online"){ $("online-n").textContent = d.n.toLocaleString("en-IN"); }
+      if(d.t === "online"){
+        $("online-n").textContent = d.n.toLocaleString("en-IN");
+        $("chat-online").textContent = d.n.toLocaleString("en-IN");
+      }
       else if(d.t === "waiting"){ setWaiting(); }
       else if(d.t === "matched"){ setMatched(); }
-      else if(d.t === "msg"){ addBubble("them", d.text); beep(); send({t:"seen"}); }
+      else if(d.t === "msg"){
+        addBubble("them", d.text, d.id);
+        playMsgSound();
+        notify("অচেনা আড্ডা", "Stranger: " + d.text.slice(0, 80));
+        send({t:"seen"});
+      }
+      else if(d.t === "react"){ applyReaction(d.id, d.emoji); }
+      else if(d.t === "captcha_fail"){
+        state = "home";
+        show("screen-setup");
+        captchaToken = "";
+        if(window.turnstile) try{ turnstile.reset(); }catch(e){}
+        validateSetup();
+        alert("Captcha যাচাই হয়নি — আবার চেষ্টা করুন।");
+      }
       else if(d.t === "typing"){ $("typing").textContent = d.on ? "Stranger is typing…" : ""; }
       else if(d.t === "seen"){ showSeen(); }
       else if(d.t === "partner_left"){ partnerLeft(); }
@@ -662,15 +776,68 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   function send(obj){ if(ws && wsReady) ws.send(JSON.stringify(obj)); }
 
   function setStatus(s){ $("chat-status").textContent = s; }
-  function addSys(text){
-    var div = document.createElement("div"); div.className = "sys"; div.textContent = text;
+  function setTitle(s){ $("chat-title").textContent = s; }
+  function addSys(text, red){
+    var div = document.createElement("div");
+    div.className = "sys" + (red ? " red" : ""); div.textContent = text;
     $("msgs").appendChild(div); scrollMsgs();
   }
-  function addBubble(who, text){
+  var REACTIONS = ["❤️","😂","😮","😢","😡","👍"];
+  function applyReaction(id, emoji){
+    if(!id) return;
+    var wrap = document.querySelector('[data-mid="' + id + '"]');
+    if(!wrap) return;
+    var badge = wrap.querySelector(".reactbadge");
+    if(!emoji){ if(badge) badge.remove(); wrap.removeAttribute("data-react"); return; }
+    wrap.setAttribute("data-react", emoji);
+    if(!badge){
+      badge = document.createElement("span"); badge.className = "reactbadge";
+      wrap.appendChild(badge);
+    }
+    badge.textContent = emoji;
+  }
+  function openReactPicker(wrap, id){
+    closeReactPicker();
+    var picker = document.createElement("div"); picker.className = "reactpicker";
+    REACTIONS.forEach(function(emoji){
+      var b = document.createElement("button"); b.textContent = emoji;
+      b.onclick = function(e){
+        e.stopPropagation();
+        var current = wrap.getAttribute("data-react");
+        var next = current === emoji ? null : emoji;
+        applyReaction(id, next);
+        send({t:"react", id:id, emoji:next});
+        closeReactPicker();
+      };
+      picker.appendChild(b);
+    });
+    wrap.appendChild(picker);
+  }
+  function closeReactPicker(){
+    var p = document.querySelector(".reactpicker"); if(p) p.remove();
+  }
+  document.addEventListener("click", closeReactPicker);
+  function addBubble(who, text, id){
     chatLog.push({who:who, text:text});
+    var wrap = document.createElement("div");
+    wrap.className = "bwrap " + who;
+    if(id) wrap.setAttribute("data-mid", id);
     var div = document.createElement("div");
     div.className = "bubble " + who; div.textContent = text;
-    $("msgs").appendChild(div); scrollMsgs();
+    wrap.appendChild(div);
+    if(id){
+      var pressTimer = null;
+      wrap.addEventListener("touchstart", function(){
+        pressTimer = setTimeout(function(){ openReactPicker(wrap, id); }, 450);
+      }, {passive:true});
+      wrap.addEventListener("touchend", function(){ clearTimeout(pressTimer); });
+      wrap.addEventListener("touchmove", function(){ clearTimeout(pressTimer); });
+      wrap.addEventListener("dblclick", function(){ openReactPicker(wrap, id); });
+      wrap.addEventListener("contextmenu", function(e){
+        e.preventDefault(); openReactPicker(wrap, id);
+      });
+    }
+    $("msgs").appendChild(wrap); scrollMsgs();
   }
   function showSeen(){
     var old = document.querySelector(".seen"); if(old) old.remove();
@@ -681,31 +848,67 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 
   function setWaiting(){
     state = "waiting";
-    setStatus("Looking for a stranger…");
+    setTitle("Looking for a stranger…");
+    setStatus("waiting");
     $("msgs").innerHTML = '<div class="spinner"></div><div class="sys">একজন অচেনা মানুষ খুঁজছি…<br>Looking for someone who matches your choice.</div>';
     $("typing").textContent = "";
   }
   function setMatched(){
     state = "chatting"; chatLog = [];
-    setStatus("Stranger connected");
+    setTitle("Chatting with a stranger");
+    setStatus("connected");
     $("msgs").innerHTML = "";
     addSys("You are now chatting with a random stranger. Say hi! 👋");
     addSys("কখনো নিজের phone number, ঠিকানা বা personal তথ্য দেবেন না।");
+    playMsgSound();
+    notify("অচেনা আড্ডা", "Stranger connected! Say hi 👋");
     $("input").focus();
+  }
+  function saveChat(){
+    if(!chatLog.length){ addSys("Nothing to save yet."); return false; }
+    var saved = [];
+    try{ saved = JSON.parse(store("oa_saved") || "[]"); }catch(e){}
+    var text = chatLog.map(function(m){ return (m.who === "me" ? "Me: " : "Stranger: ") + m.text; }).join("\\n");
+    saved.unshift({ts: Date.now(), text: text});
+    store("oa_saved", JSON.stringify(saved.slice(0, 50)));
+    return true;
   }
   function partnerLeft(){
     if(state !== "chatting") return;
     state = "left";
-    setStatus("Stranger disconnected");
+    setTitle("Stranger left");
+    setStatus("disconnected");
     $("typing").textContent = "";
-    addSys("Stranger disconnected. Press Next to meet someone new.");
+    playLeftSound();
+    addSys("Stranger left the chat.", true);
+    var card = document.createElement("div"); card.className = "overcard";
+    var h = document.createElement("h3");
+    h.textContent = "Chat over. Talk to someone new?";
+    var row = document.createElement("div"); row.className = "row";
+    var homeBtn = document.createElement("button"); homeBtn.textContent = "Home";
+    homeBtn.onclick = function(){ send({t:"end"}); state = "home"; show("screen-home"); };
+    var newBtn = document.createElement("button");
+    newBtn.className = "primary"; newBtn.textContent = "New chat";
+    newBtn.onclick = function(){
+      chatLog = []; setWaiting();
+      send({t:"find", gender:prefs.gender, interest:prefs.interest, scope:prefs.scope, captcha:captchaToken});
+    };
+    row.appendChild(homeBtn); row.appendChild(newBtn);
+    var saveBtn = document.createElement("button");
+    saveBtn.className = "savebtn";
+    saveBtn.textContent = "🔖 Save chat on this phone";
+    saveBtn.onclick = function(){
+      if(saveChat()) saveBtn.textContent = "✓ Saved on this phone";
+    };
+    card.appendChild(h); card.appendChild(row); card.appendChild(saveBtn);
+    $("msgs").appendChild(card); scrollMsgs();
   }
 
   function startFind(){
     show("screen-chat");
     chatLog = [];
     setWaiting();
-    send({t:"find", gender:prefs.gender, interest:prefs.interest, scope:prefs.scope});
+    send({t:"find", gender:prefs.gender, interest:prefs.interest, scope:prefs.scope, captcha:captchaToken});
   }
 
   // ---- home / setup wiring ----
@@ -727,7 +930,24 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     });
   }
   function validateSetup(){
-    $("btn-go").disabled = !($("agree").checked && prefs.gender);
+    var captchaOk = !TURNSTILE_SITE_KEY || !!captchaToken;
+    $("btn-go").disabled = !($("agree").checked && prefs.gender && captchaOk);
+  }
+  if(TURNSTILE_SITE_KEY){
+    var ts = document.createElement("script");
+    ts.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    ts.async = true;
+    ts.onload = function(){
+      try{
+        turnstile.render("#captcha-box", {
+          sitekey: TURNSTILE_SITE_KEY,
+          theme: theme === "light" ? "light" : "dark",
+          callback: function(token){ captchaToken = token; validateSetup(); },
+          "expired-callback": function(){ captchaToken = ""; validateSetup(); }
+        });
+      }catch(e){}
+    };
+    document.head.appendChild(ts);
   }
   wireOpts("opts-gender","gender");
   wireOpts("opts-interest","interest");
@@ -737,6 +957,11 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 
   $("btn-go").onclick = function(){
     if(!wsReady){ alert("Connecting… একটু অপেক্ষা করুন, তারপর আবার চাপুন।"); return; }
+    try{
+      if("Notification" in window && Notification.permission === "default"){
+        Notification.requestPermission();
+      }
+    }catch(e){}
     startFind();
   };
 
@@ -745,8 +970,9 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     var v = $("input").value.trim();
     if(!v) return;
     if(state !== "chatting"){ addSys("Wait for a stranger to connect first."); return; }
-    send({t:"msg", text:v});
-    addBubble("me", v);
+    var id = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    send({t:"msg", id:id, text:v});
+    addBubble("me", v, id);
     $("input").value = "";
     send({t:"typing", on:false});
   }
@@ -799,18 +1025,13 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     if(confirm("Block this stranger? You will never be matched with them again.")){
       send({t:"block"});
       state = "left";
-      setStatus("Stranger blocked");
+      setTitle("Stranger blocked");
+      setStatus("blocked");
       addSys("Press Next to meet someone new.");
     }
   };
   $("m-save").onclick = function(){
-    if(!chatLog.length){ addSys("Nothing to save yet."); return; }
-    var saved = [];
-    try{ saved = JSON.parse(store("oa_saved") || "[]"); }catch(e){}
-    var text = chatLog.map(function(m){ return (m.who === "me" ? "Me: " : "Stranger: ") + m.text; }).join("\\n");
-    saved.unshift({ts: Date.now(), text: text});
-    store("oa_saved", JSON.stringify(saved.slice(0, 50)));
-    addSys("🔖 Chat saved on this phone.");
+    if(saveChat()) addSys("🔖 Chat saved on this phone.");
   };
   $("m-sound").onclick = function(){ sound = !sound; applySound(); };
   $("m-theme").onclick = function(){ theme = theme === "light" ? "dark" : "light"; applyTheme(); };
@@ -859,6 +1080,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       '<button class="startbtn" style="margin-top:14px" id="fb-send">Send feedback</button>' +
       '<p id="fb-done" class="fine" style="margin-top:12px"></p>'],
     updates: ["Updates",
+      "<p><b>v1.1</b> — Message reactions, background notifications with sound, chat-over card, new chat header, captcha bot protection, and a funny sound when a stranger leaves.</p>" +
       "<p><b>v1.0</b> — অচেনা আড্ডা launched: random text chat, gender + interest matching, Worldwide / Only Bangladesh, report &amp; block, save chat on your phone, dark/light mode.</p>"],
     terms: ["Terms",
       "<p>You must be 18 or older to use অচেনা আড্ডা.</p>" +

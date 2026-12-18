@@ -45,3 +45,14 @@ GitHub repo-তে `worker.js` বদলে commit করলেই Cloudflare �
 ## ফ্রি plan-এর সীমা
 Cloudflare free plan-এ Durable Objects চলবে ছোট-মাঝারি user পর্যন্ত।
 User অনেক বেড়ে গেলে (হাজার হাজার একসাথে) তখন paid plan ($5/মাস) লাগতে পারে।
+
+## v1.1 Update — Captcha (Turnstile) চালু করা
+1. Cloudflare dashboard → **Turnstile** → **Add widget**
+2. Widget name: `ochena-adda`, Domain: `ochena-adda.imranbroh57.workers.dev`
+3. Widget mode: **Managed** → Create
+4. দুটো key পাবে: **Site Key** আর **Secret Key**
+5. Workers & Pages → `ochena-adda` → **Settings** → **Variables and Secrets**:
+   - `TURNSTILE_SITE_KEY` = Site Key (সাধারণ variable)
+   - `TURNSTILE_SECRET` = Secret Key (**Secret** type)
+   - `ADMIN_KEY` = নিজের গোপন শব্দ (**Secret** type) — report দেখার জন্য
+6. Save করলেই captcha চালু হয়ে যাবে। Key না বসালে captcha ছাড়াই সাইট চলবে।
