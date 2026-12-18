@@ -1,4 +1,4 @@
-name = "ochena-adda"
+name = "ochena"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
