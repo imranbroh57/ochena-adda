@@ -807,7 +807,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     if(!chatLog.length){ addSys("Nothing to save yet."); return; }
     var saved = [];
     try{ saved = JSON.parse(store("oa_saved") || "[]"); }catch(e){}
-    var text = chatLog.map(function(m){ return (m.who === "me" ? "Me: " : "Stranger: ") + m.text; }).join("\n");
+    var text = chatLog.map(function(m){ return (m.who === "me" ? "Me: " : "Stranger: ") + m.text; }).join("\\n");
     saved.unshift({ts: Date.now(), text: text});
     store("oa_saved", JSON.stringify(saved.slice(0, 50)));
     addSys("🔖 Chat saved on this phone.");
