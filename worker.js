@@ -404,6 +404,15 @@ export default {
       return stub.fetch(request);
     }
 
+
+    if (url.pathname === "/robots.txt") {
+      return new Response("User-agent: *\nAllow: /\nSitemap: https://ochena.addabd.workers.dev/sitemap.xml\n",
+        { headers: { "content-type": "text/plain" } });
+    }
+    if (url.pathname === "/sitemap.xml") {
+      return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://ochena.addabd.workers.dev/</loc></url></urlset>',
+        { headers: { "content-type": "application/xml" } });
+    }
     if (url.pathname === "/manifest.json") {
       return new Response(JSON.stringify({
         name: "অচেনা আড্ডা — Ochena Adda",
@@ -447,7 +456,14 @@ const HTML = `<!DOCTYPE html>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="icon" type="image/png" href="/icon-192.png">
-<meta name="description" content="Anonymous random text chat. No signup, zero history. একজন অচেনা মানুষের সাথে কথা বলুন।">
+<meta name="description" content="অচেনা আড্ডা (Ochena Adda) — বাংলাদেশের anonymous random chat. পরিচয় গোপন রেখে অচেনা মানুষের সাথে আড্ডা দিন। No signup, zero history, text only.">
+<meta name="keywords" content="অচেনা আড্ডা, ochena adda, ochena addabd, anonymous chat bangladesh, random chat bd, stranger chat, বাংলা চ্যাট, অচেনা মানুষের সাথে চ্যাট">
+<meta property="og:title" content="অচেনা আড্ডা — Ochena Adda">
+<meta property="og:description" content="পরিচয় গোপন রেখে একজন অচেনা মানুষের সাথে কথা বলুন। No signup, zero history.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ochena.addabd.workers.dev/">
+<meta property="og:image" content="https://ochena.addabd.workers.dev/icon-512.png">
+<link rel="canonical" href="https://ochena.addabd.workers.dev/">
 <style>
 :root{
   --bg:#0a0a0a; --card:#141414; --card2:#1e1e1e; --text:#f5f5f5; --muted:#a3a3a3;
