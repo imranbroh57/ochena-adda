@@ -510,16 +510,16 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .sys{align-self:center;color:var(--muted);font-size:13.5px;text-align:center;padding:6px 10px}
 .btime{display:block;text-align:right;font-size:11.5px;color:var(--muted);margin-top:3px}
 .btime .tick{color:var(--yellow);font-weight:800}
-.emojibtn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:20px;cursor:pointer}
+.emojibtn{flex:0 0 auto;width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--card);font-size:20px;cursor:pointer}
 .emojirow{display:flex;gap:2px;flex-wrap:wrap;padding:8px 2px 0}
 .emojirow button{background:none;border:none;font-size:24px;cursor:pointer;padding:4px}
 .seen{align-self:flex-end;color:var(--muted);font-size:12px;margin-top:-4px}
 .typing{color:var(--muted);font-size:13.5px;padding:2px 4px;min-height:20px}
 .inputrow{display:flex;gap:9px;padding-top:10px;border-top:1px solid var(--border);align-items:center}
-.nextbtn{padding:13px 18px;border-radius:999px;border:2px solid var(--yellow);background:transparent;color:var(--yellow);font-weight:800;font-size:15px;cursor:pointer}
+.nextbtn{padding:12px 14px;flex:0 0 auto;border-radius:999px;border:2px solid var(--yellow);background:transparent;color:var(--yellow);font-weight:800;font-size:15px;cursor:pointer}
 .nextbtn.confirm{background:var(--yellow);color:#141000}
 .inputrow input{flex:1;padding:14px 16px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:16px;outline:none;min-width:0}
-.sendbtn{width:50px;height:50px;flex:0 0 auto;border-radius:50%;border:none;background:var(--yellow);color:#141000;font-size:20px;cursor:pointer}
+.sendbtn{width:46px;height:46px;flex:0 0 auto;border-radius:50%;border:none;background:var(--yellow);color:#141000;font-size:20px;cursor:pointer}
 .spinner{width:46px;height:46px;border:5px solid var(--border);border-top-color:var(--yellow);border-radius:50%;margin:60px auto 18px;animation:spin 0.9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .saveditem{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-bottom:10px}
@@ -542,7 +542,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       <button class="iconbtn" id="btn-theme" title="Dark / Light">☀️</button>
     </div>
     <div class="card">
-      <div class="logo"><div class="c1"></div><div class="c2"></div></div>
+      <div class="logo"><svg width="76" height="60" viewBox="0 0 120 96" fill="none" aria-hidden="true"><rect x="4" y="6" width="66" height="48" rx="15" fill="#262626" stroke="#f5c518" stroke-width="4"/><path d="M20 52 L20 72 L42 52 Z" fill="#262626"/><rect x="48" y="30" width="68" height="48" rx="15" fill="#f5c518"/><path d="M98 76 L98 96 L76 76 Z" fill="#f5c518"/><circle cx="68" cy="54" r="5" fill="#171204"/><circle cx="82" cy="54" r="5" fill="#171204"/><circle cx="96" cy="54" r="5" fill="#171204"/></svg></div>
       <div class="brand">অচেনা আড্ডা · Ochena Adda</div>
       <h1>একজন অচেনা মানুষের সাথে কথা বলুন।</h1>
       <div class="sub">Text only. No signup.</div>
@@ -602,7 +602,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   <!-- CHAT -->
   <div id="screen-chat" class="hidden" style="display:flex;flex-direction:column;flex:1">
     <div class="chathead">
-      <div class="logo" style="margin:0"><div class="c1" style="width:30px;height:30px"></div><div class="c2" style="width:30px;height:30px;margin-left:-11px"></div></div>
+      <div class="logo" style="margin:0"><svg width="52" height="41" viewBox="0 0 120 96" fill="none" aria-hidden="true"><rect x="4" y="6" width="66" height="48" rx="15" fill="#262626" stroke="#f5c518" stroke-width="4"/><path d="M20 52 L20 72 L42 52 Z" fill="#262626"/><rect x="48" y="30" width="68" height="48" rx="15" fill="#f5c518"/><path d="M98 76 L98 96 L76 76 Z" fill="#f5c518"/><circle cx="68" cy="54" r="5" fill="#171204"/><circle cx="82" cy="54" r="5" fill="#171204"/><circle cx="96" cy="54" r="5" fill="#171204"/></svg></div>
       <div class="st"><b id="chat-title">অচেনা আড্ডা</b><span><span class="dot"></span><b id="chat-online" style="display:inline;font-size:13.5px">–</b>&nbsp;online · <span id="chat-status" style="display:inline">Connecting…</span></span></div>
       <div class="menuwrap">
         <button class="iconbtn" id="btn-menu">⋮</button>
@@ -618,10 +618,8 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     </div>
     <div class="msgs" id="msgs"></div>
     <div class="typing" id="typing"></div>
-    <div class="emojirow hidden" id="emojirow"></div>
     <div class="inputrow">
       <button class="nextbtn" id="btn-next">Next ▶</button>
-      <button class="emojibtn" id="btn-emoji">😊</button>
       <input id="input" type="text" placeholder="Type a message…" maxlength="1000" autocomplete="off">
       <button class="sendbtn" id="btn-send">➤</button>
     </div>
@@ -1130,13 +1128,6 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   });
   $("page-back").onclick = function(){ show("screen-home"); };
 
-  var EMOJIS = ["😂","❤️","😍","😊","😮","😢","😡","👍","🙏","🔥","😎","🤔","😴","🥺","💯","🎉"];
-  EMOJIS.forEach(function(e){
-    var b = document.createElement("button"); b.textContent = e;
-    b.onclick = function(){ $("input").value += e; $("input").focus(); };
-    $("emojirow").appendChild(b);
-  });
-  $("btn-emoji").onclick = function(){ $("emojirow").classList.toggle("hidden"); };
   applyTheme();
   applySound();
   function fitHeight(){
