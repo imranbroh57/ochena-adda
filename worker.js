@@ -453,6 +453,7 @@ const HTML = `<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>অচেনা আড্ডা — Talk to one random stranger</title>
+<meta name="google-site-verification" content="dwqwI7mMpyo8kMSsWjKTXgTT7gscC8p8i7QUlLAbhZI">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="icon" type="image/png" href="/icon-192.png">
