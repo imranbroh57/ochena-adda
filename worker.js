@@ -476,7 +476,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .agree input{width:24px;height:24px;margin-top:2px;accent-color:var(--purple)}
 .chathead{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:13px 16px;margin-bottom:6px}
 .chathead .st{flex:1;min-width:0}
-.chathead .st b{font-size:17px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chathead .st b{font-size:15.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chathead .st span{color:var(--muted);font-size:13.5px;display:flex;align-items:center;gap:6px}
 .chathead .st .dot{width:9px;height:9px}
 .bwrap{position:relative;max-width:78%}
@@ -1125,6 +1125,12 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     window.visualViewport.addEventListener("scroll", fitHeight);
   }
   window.addEventListener("resize", fitHeight);
+  $("input").addEventListener("focus", function(){
+    setTimeout(fitHeight, 150); setTimeout(fitHeight, 400); setTimeout(fitHeight, 800);
+  });
+  $("input").addEventListener("blur", function(){
+    setTimeout(fitHeight, 150); setTimeout(fitHeight, 400);
+  });
   fitHeight();
   connect();
   setInterval(function(){ send({t:"ping"}); }, 25000);
