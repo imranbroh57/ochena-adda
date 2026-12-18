@@ -435,7 +435,10 @@ body.light{
 }
 *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
 body{background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh}
-.wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; min-height:100dvh; display:flex; flex-direction:column}
+.wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; height:100dvh; display:flex; flex-direction:column; overflow:hidden}
+#screen-home,#screen-setup,#screen-saved,#screen-page{overflow-y:auto;flex:1;min-height:0}
+#screen-chat{min-height:0}
+.chathead,.inputbar{flex-shrink:0}
 .topbar{display:flex; justify-content:flex-end; gap:10px; padding:4px 0 10px}
 .iconbtn{width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:19px;cursor:pointer}
 .card{background:var(--card);border:1px solid var(--border);border-radius:26px;padding:26px 22px}
@@ -500,7 +503,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .menu button{display:block;width:100%;text-align:left;background:none;border:none;color:var(--text);padding:14px 18px;font-size:15.5px;cursor:pointer;border-bottom:1px solid var(--border)}
 .menu button:last-child{border-bottom:none}
 .menu button.danger{color:var(--danger)}
-.msgs{flex:1;overflow-y:auto;padding:16px 2px;display:flex;flex-direction:column;gap:8px;min-height:200px}
+.msgs{flex:1;overflow-y:auto;padding:16px 2px;display:flex;flex-direction:column;gap:8px;min-height:0}
 .bubble{max-width:78%;padding:11px 15px;border-radius:20px;font-size:16px;line-height:1.45;word-wrap:break-word;white-space:pre-wrap}
 .bubble.me{align-self:flex-end;background:var(--bubble-me);color:#fff;border-bottom-right-radius:6px}
 .bubble.them{align-self:flex-start;background:var(--bubble-them);border-bottom-left-radius:6px}
