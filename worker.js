@@ -427,7 +427,7 @@ export default {
         ]
       }), { headers: { "content-type": "application/manifest+json" } });
     }
-    if (url.pathname === "/icon-192.png" || url.pathname === "/icon-512.png") {
+    if (url.pathname === "/icon-192.png" || url.pathname === "/icon-512.png" || url.pathname === "/favicon.ico") {
       const b64 = url.pathname.includes("192") ? ICON_192 : ICON_512;
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
@@ -456,7 +456,11 @@ const HTML = `<!DOCTYPE html>
 <meta name="google-site-verification" content="dwqwI7mMpyo8kMSsWjKTXgTT7gscC8p8i7QUlLAbhZI">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0a0a0a">
-<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<meta property="og:site_name" content="অচেনা আড্ডা">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"অচেনা আড্ডা","alternateName":"Ochena Adda","url":"https://ochena.addabd.workers.dev/"}</script>
 <meta name="description" content="অচেনা আড্ডা (Ochena Adda) — বাংলাদেশের anonymous random chat. পরিচয় গোপন রেখে অচেনা মানুষের সাথে আড্ডা দিন। No signup, zero history, text only.">
 <meta name="keywords" content="অচেনা আড্ডা, ochena adda, ochena addabd, anonymous chat bangladesh, random chat bd, stranger chat, বাংলা চ্যাট, অচেনা মানুষের সাথে চ্যাট">
 <meta property="og:title" content="অচেনা আড্ডা — Ochena Adda">
