@@ -47,6 +47,7 @@ export class Lobby {
     this.queue = [];           // ws waiting for a match
     this.blocks = null;        // Set of pairKey, loaded lazily
     this.bans = null;          // Set of cid, loaded lazily
+    this.friends = null;       // { cid: [friendCid, ...] }, loaded lazily
     this.lastBroadcast = 0;
   }
 
@@ -76,7 +77,7 @@ export class Lobby {
         gender: att.gender || null, interest: att.interest || "both",
         scope: att.scope || "world", state: att.state || "idle",
         partner: null, partnerCid: att.partnerCid || null,
-        lastPartnerCid: att.lastPartnerCid || null,
+        lastPartnerCid: att.lastPartnerCid || null, rematchWant: false,
         buffer: [], msgTimes: [],
       };
       this.sessions.set(ws, s);
@@ -120,7 +121,7 @@ export class Lobby {
       ws, cid, country: country || "XX",
       gender: null, interest: "both", scope: "world",
       state: "idle", partner: null, partnerCid: null,
-      lastPartnerCid: null, buffer: [], msgTimes: [],
+      lastPartnerCid: null, rematchWant: false, buffer: [], msgTimes: [],
     };
     this.sessions.set(ws, s);
     this.saveAttachment(s);
@@ -185,6 +186,145 @@ export class Lobby {
     this.queue = this.queue.filter((q) => q !== ws);
   }
 
+  // Rematch: both sides of a just-ended chat tap "Chat again" to reconnect.
+  clearRematch(s, notifyWanter) {
+    if (s.rematchWant) s.rematchWant = false;
+    for (const o of this.sessions.values()) {
+      if (o !== s && o.rematchWant && o.lastPartnerCid === s.cid) {
+        o.rematchWant = false;
+        if (notifyWanter) this.send(o.ws, { t: "rematch_gone" });
+      }
+    }
+  }
+
+  async handleRematch(ws) {
+    await this.loadLists();
+    const s = this.sessions.get(ws);
+    if (!s || s.state === "chatting" || !s.lastPartnerCid) {
+      this.send(ws, { t: "rematch_gone" }); return;
+    }
+    if (this.blocks && this.blocks.has(pairKey(s.cid, s.lastPartnerCid))) {
+      this.send(ws, { t: "rematch_gone" }); return;
+    }
+    let p = null;
+    for (const o of this.sessions.values()) if (o.cid === s.lastPartnerCid) p = o;
+    if (!p || p.state === "chatting" || p.state === "waiting" || p.lastPartnerCid !== s.cid) {
+      this.send(ws, { t: "rematch_gone" }); return;
+    }
+    if (p.rematchWant) {
+      // both want it: reconnect
+      this.pairUp(s, p);
+      this.send(ws, { t: "matched", rematch: true });
+      this.send(p.ws, { t: "matched", rematch: true });
+      return;
+    }
+    s.rematchWant = true;
+    this.send(ws, { t: "rematch_waiting" });
+    this.send(p.ws, { t: "rematch_want" });
+  }
+
+  async loadFriends() {
+    if (this.friends) return;
+    this.friends = (await this.state.storage.get("friends")) || {};
+  }
+  async saveFriends() {
+    await this.state.storage.put("friends", this.friends);
+  }
+  areFriends(a, b) {
+    return !!(this.friends && (this.friends[a] || []).includes(b));
+  }
+  cleanNick(n) {
+    let nick = maskBadWords(String(n || "").slice(0, 24).trim());
+    if (!nick || containsPrivateInfo(nick)) nick = "Stranger";
+    return nick;
+  }
+  sessionByCid(cid) {
+    for (const o of this.sessions.values()) if (o.cid === cid) return o;
+    return null;
+  }
+  pairUp(s, p, extra) {
+    const buffer = [];
+    for (const x of [s, p]) {
+      x.rematchWant = false; x.lastPartnerCid = null;
+      x.pendingFriendFrom = null; x.pendingInviteFrom = null;
+      x.state = "chatting"; x.buffer = buffer;
+      this.removeFromQueue(x.ws);
+    }
+    s.partner = p.ws; s.partnerCid = p.cid;
+    p.partner = s.ws; p.partnerCid = s.cid;
+    this.saveAttachment(s); this.saveAttachment(p);
+  }
+
+  async handleFriendReq(ws, data) {
+    await this.loadLists(); await this.loadFriends();
+    const s = this.sessions.get(ws);
+    const targetCid = s && (s.partnerCid || s.lastPartnerCid);
+    if (!s || !targetCid) { this.send(ws, { t: "friend_gone" }); return; }
+    if (this.areFriends(s.cid, targetCid)) { this.send(ws, { t: "friend_already" }); return; }
+    if (this.blocks && this.blocks.has(pairKey(s.cid, targetCid))) {
+      this.send(ws, { t: "friend_gone" }); return;
+    }
+    const p = this.sessionByCid(targetCid);
+    if (!p) { this.send(ws, { t: "friend_gone" }); return; }
+    const nick = this.cleanNick(data.nick);
+    p.pendingFriendFrom = { cid: s.cid, nick };
+    this.send(p.ws, { t: "friend_req_in", nick });
+    this.send(ws, { t: "friend_req_sent" });
+  }
+
+  async handleFriendAccept(ws, data) {
+    await this.loadFriends();
+    const s = this.sessions.get(ws);
+    if (!s || !s.pendingFriendFrom) return;
+    const from = s.pendingFriendFrom;
+    s.pendingFriendFrom = null;
+    const myNick = this.cleanNick(data.nick);
+    for (const [a, b] of [[s.cid, from.cid], [from.cid, s.cid]]) {
+      if (!this.friends[a]) this.friends[a] = [];
+      if (!this.friends[a].includes(b)) this.friends[a].push(b);
+      this.friends[a] = this.friends[a].slice(-200);
+    }
+    await this.saveFriends();
+    this.send(ws, { t: "friend_added", cid: from.cid, nick: from.nick });
+    const p = this.sessionByCid(from.cid);
+    if (p) this.send(p.ws, { t: "friend_added", cid: s.cid, nick: myNick });
+  }
+
+  async handleFriendChat(ws, data) {
+    await this.loadLists(); await this.loadFriends();
+    const s = this.sessions.get(ws);
+    const targetCid = String(data.cid || "").slice(0, 64);
+    if (!s || !this.areFriends(s.cid, targetCid)) {
+      this.send(ws, { t: "friend_busy" }); return;
+    }
+    if (this.blocks && this.blocks.has(pairKey(s.cid, targetCid))) {
+      this.send(ws, { t: "friend_busy" }); return;
+    }
+    const p = this.sessionByCid(targetCid);
+    if (!p || p.state === "chatting" || p.state === "waiting") {
+      this.send(ws, { t: "friend_busy" }); return;
+    }
+    p.pendingInviteFrom = { cid: s.cid, nick: this.cleanNick(data.nick) };
+    this.send(p.ws, { t: "friend_invite", nick: p.pendingInviteFrom.nick });
+    this.send(ws, { t: "friend_invite_sent" });
+  }
+
+  async handleFriendInviteAccept(ws, data) {
+    await this.loadFriends();
+    const s = this.sessions.get(ws);
+    if (!s || !s.pendingInviteFrom) return;
+    const from = s.pendingInviteFrom;
+    s.pendingInviteFrom = null;
+    const p = this.sessionByCid(from.cid);
+    if (!p || p.state === "chatting" || !this.areFriends(s.cid, from.cid)) {
+      this.send(ws, { t: "friend_busy" }); return;
+    }
+    const myNick = this.cleanNick(data.nick);
+    this.pairUp(s, p);
+    this.send(ws, { t: "matched", friend: true, nick: from.nick });
+    this.send(p.ws, { t: "matched", friend: true, nick: myNick });
+  }
+
   async handleFind(ws, data) {
     await this.loadLists();
     const s = this.sessions.get(ws);
@@ -210,6 +350,7 @@ export class Lobby {
     s.gender = data.gender === "female" ? "female" : "male";
     s.interest = ["male", "female", "both"].includes(data.interest) ? data.interest : "both";
     s.scope = data.scope === "bd" ? "bd" : "world";
+    this.clearRematch(s, true);
     if (s.state === "chatting") this.unpair(s, true);
     s.state = "waiting";
     this.saveAttachment(s);
@@ -260,9 +401,18 @@ export class Lobby {
   }
 
   async handleBlock(ws) {
-    await this.loadLists();
+    await this.loadLists(); await this.loadFriends();
+    const bs = this.sessions.get(ws);
+    if (bs && bs.partnerCid && this.areFriends(bs.cid, bs.partnerCid)) {
+      this.friends[bs.cid] = (this.friends[bs.cid] || []).filter((c) => c !== bs.partnerCid);
+      this.friends[bs.partnerCid] = (this.friends[bs.partnerCid] || []).filter((c) => c !== bs.cid);
+      await this.saveFriends();
+      const bp = this.sessionByCid(bs.partnerCid);
+      if (bp) this.send(bp.ws, { t: "friend_removed", cid: bs.cid });
+    }
     const s = this.sessions.get(ws);
     if (!s || !s.partnerCid) return;
+    this.clearRematch(s, true);
     this.blocks.add(pairKey(s.cid, s.partnerCid));
     await this.state.storage.put("blocks", [...this.blocks].slice(-5000));
     this.unpair(s, true);
@@ -297,7 +447,45 @@ export class Lobby {
           gender: s.gender, interest: s.interest, scope: s.scope,
         });
         break;
+      case "rematch": await this.handleRematch(ws); break;
+      case "friend_req": await this.handleFriendReq(ws, data); break;
+      case "friend_accept": await this.handleFriendAccept(ws, data); break;
+      case "friend_decline": {
+        const from = s.pendingFriendFrom; s.pendingFriendFrom = null;
+        const rp = from && this.sessionByCid(from.cid);
+        if (rp) this.send(rp.ws, { t: "friend_declined" });
+        break;
+      }
+      case "friend_chat": await this.handleFriendChat(ws, data); break;
+      case "friend_invite_accept": await this.handleFriendInviteAccept(ws, data); break;
+      case "friend_invite_decline": {
+        const from = s.pendingInviteFrom; s.pendingInviteFrom = null;
+        const rp = from && this.sessionByCid(from.cid);
+        if (rp) this.send(rp.ws, { t: "friend_invite_declined" });
+        break;
+      }
+      case "friends_status": {
+        await this.loadFriends();
+        const cids = Array.isArray(data.cids) ? data.cids.slice(0, 100) : [];
+        const online = cids.filter((c) =>
+          this.areFriends(s.cid, c) && !!this.sessionByCid(c));
+        this.send(ws, { t: "friends_status", online });
+        break;
+      }
+      case "friend_remove": {
+        await this.loadFriends();
+        const targetCid = String(data.cid || "").slice(0, 64);
+        if (this.areFriends(s.cid, targetCid)) {
+          this.friends[s.cid] = (this.friends[s.cid] || []).filter((c) => c !== targetCid);
+          this.friends[targetCid] = (this.friends[targetCid] || []).filter((c) => c !== s.cid);
+          await this.saveFriends();
+          const rp = this.sessionByCid(targetCid);
+          if (rp) this.send(rp.ws, { t: "friend_removed", cid: s.cid });
+        }
+        break;
+      }
       case "end":
+        this.clearRematch(s, true);
         this.unpair(s, true);
         this.removeFromQueue(ws);
         s.state = "idle"; this.saveAttachment(s);
@@ -312,6 +500,7 @@ export class Lobby {
     this.ensureSessions();
     const s = this.sessions.get(ws);
     if (s) {
+      this.clearRematch(s, true);
       this.unpair(s, true);
       this.removeFromQueue(ws);
       this.sessions.delete(ws);
@@ -482,7 +671,7 @@ body.light{
 *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
 body{background:radial-gradient(600px 400px at 110% -10%, rgba(245,197,24,.13), transparent 60%),radial-gradient(500px 380px at -20% 110%, rgba(245,197,24,.09), transparent 60%),var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; min-height:100dvh}
 .wrap{max-width:560px; margin:0 auto; padding:14px 16px 24px; height:100dvh; display:flex; flex-direction:column; overflow:hidden; position:fixed; top:0; left:0; right:0}
-#screen-home,#screen-setup,#screen-saved,#screen-page{overflow-y:auto;flex:1;min-height:0}
+#screen-home,#screen-setup,#screen-saved,#screen-page,#screen-friends{overflow-y:auto;flex:1;min-height:0}
 #screen-chat{min-height:0}
 .chathead,.inputbar{flex-shrink:0}
 .topbar{display:flex; justify-content:flex-end; gap:10px; padding:4px 0 10px}
@@ -542,6 +731,25 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
 .overcard .row{display:flex;gap:10px;margin-bottom:10px}
 .overcard .row button{flex:1;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:16px;font-weight:800;cursor:pointer}
 .overcard .row button.primary{background:var(--yellow);color:#141000;border:none}
+.overcard .rematchbtn{width:100%;padding:16px;border-radius:999px;border:none;background:var(--yellow);color:#141000;font-size:16px;font-weight:800;cursor:pointer;margin-bottom:10px;font-family:inherit}
+.overcard .rematchbtn:disabled{opacity:.65;cursor:default}
+.overcard .friendbtn{width:100%;padding:15px;border-radius:999px;border:2px solid var(--yellow);background:transparent;color:var(--yellow);font-size:16px;font-weight:800;cursor:pointer;margin-bottom:10px;font-family:inherit}
+.friendsbtn{width:100%;padding:15px;border-radius:999px;border:2px solid var(--yellow);background:transparent;color:var(--yellow);font-size:17px;font-weight:800;cursor:pointer;margin-top:12px;font-family:inherit}
+.friendrow{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:14px 16px;margin-bottom:10px}
+.friendrow .ava{width:46px;height:46px;border-radius:50%;background:var(--card2);border:2px solid var(--yellow);color:var(--yellow);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;flex:0 0 auto}
+.friendrow .fn{flex:1;min-width:0}
+.friendrow .fn b{display:block;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.friendrow .fn span{font-size:13.5px;color:var(--muted)}
+.friendrow .fn span.on{color:#3ecf6e}
+.friendrow .fchat{padding:10px 20px;border-radius:999px;border:none;background:var(--yellow);color:#141000;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit}
+.friendrow .fchat:disabled{opacity:.45;cursor:default}
+.friendrow .frm{background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:6px}
+.popwrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:50;padding:22px}
+.popcard{background:var(--card);border:1px solid var(--border);border-radius:26px;padding:28px 24px;text-align:center;max-width:360px;width:100%}
+.popcard .ava{width:76px;height:76px;border-radius:50%;background:var(--card2);border:3px solid var(--yellow);color:var(--yellow);display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;margin:0 auto 16px}
+.popcard h3{font-size:20px;margin-bottom:22px;line-height:1.4}
+.popcard .paccept{width:100%;padding:16px;border-radius:999px;border:none;background:var(--yellow);color:#141000;font-size:17px;font-weight:800;cursor:pointer;margin-bottom:10px;font-family:inherit}
+.popcard .pdecline{width:100%;padding:15px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}
 .overcard .savebtn{width:100%;padding:15px;border-radius:16px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:15.5px;font-weight:700;cursor:pointer}
 #captcha-box{margin:0 0 16px;display:flex;justify-content:center}
 .menuwrap{position:relative}
@@ -594,6 +802,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       <div class="sub">Text only. No signup.</div>
       <div class="online"><span class="dot"></span><b id="online-n">–</b><span>strangers online now</span></div>
       <button class="startbtn" id="btn-start">Start chatting</button>
+      <button class="friendsbtn" id="btn-friends">👥 My Friends</button>
       <div class="center"><span class="badge">🔒 Zero history</span></div>
       <ul class="checks">
         <li>No signup, no profile</li>
@@ -653,6 +862,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       <div class="menuwrap">
         <button class="iconbtn" id="btn-menu">⋮</button>
         <div class="menu hidden" id="menu">
+          <button id="m-friend">➕ Add friend</button>
           <button id="m-end">End chat</button>
           <button id="m-report">🚩 Report stranger</button>
           <button id="m-block" class="danger">🚫 Block stranger</button>
@@ -676,6 +886,23 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     <div class="backrow"><button id="saved-back">←</button><h2>Saved chats</h2></div>
     <p class="fine" style="text-align:left;margin-bottom:14px">Saved only on this phone. The server never sees them.</p>
     <div id="saved-list"></div>
+  </div>
+
+  <!-- FRIENDS -->
+  <div id="screen-friends" class="hidden">
+    <div class="backrow"><button id="friends-back">←</button><h2>My Friends</h2></div>
+    <p class="fine" style="text-align:left;margin-bottom:14px">Friends you added from chats. Only nicknames — no real identity. Your friend list stays on this phone.</p>
+    <div id="friends-list"></div>
+  </div>
+
+  <!-- FRIEND POPUP -->
+  <div id="friend-pop" class="popwrap hidden">
+    <div class="popcard">
+      <div class="ava" id="pop-ava">?</div>
+      <h3 id="pop-text"></h3>
+      <button class="paccept" id="pop-accept">Accept</button>
+      <button class="pdecline" id="pop-decline">Decline</button>
+    </div>
   </div>
 
   <!-- INFO PAGES -->
@@ -712,13 +939,13 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   var ws = null, wsReady = false, reconnectTimer = null;
   var state = "home"; // home | waiting | chatting | left
   var chatLog = [];   // {who:"me"|"them", text}
-  var nextArmed = false, nextTimer = null;
+  var nextArmed = false, nextTimer = null, rematchBtn = null;
   var typingTimer = null, lastTypingSent = 0;
   var TURNSTILE_SITE_KEY = "__TURNSTILE_SITE_KEY__";
   var captchaToken = "";
 
   function show(id){
-    ["screen-home","screen-setup","screen-chat","screen-saved","screen-page"].forEach(function(s){
+    ["screen-home","screen-setup","screen-chat","screen-saved","screen-page","screen-friends"].forEach(function(s){
       $(s).classList.toggle("hidden", s !== id);
     });
     if(id === "screen-chat") $("screen-chat").style.display = "flex";
@@ -793,7 +1020,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
         $("chat-online").textContent = d.n.toLocaleString("en-IN");
       }
       else if(d.t === "waiting"){ setWaiting(); }
-      else if(d.t === "matched"){ setMatched(); }
+      else if(d.t === "matched"){ setMatched(d.rematch, d.friend ? d.nick : null); }
       else if(d.t === "msg"){
         addBubble("them", d.text, d.id);
         playMsgSound();
@@ -812,6 +1039,28 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       else if(d.t === "typing"){ $("typing").textContent = d.on ? "Stranger is typing…" : ""; }
       else if(d.t === "seen"){ showSeen(); }
       else if(d.t === "partner_left"){ partnerLeft(); }
+      else if(d.t === "rematch_want"){ rematchWant(); }
+      else if(d.t === "rematch_waiting"){ if(rematchBtn){ rematchBtn.textContent = "Waiting for stranger…"; rematchBtn.disabled = true; } }
+      else if(d.t === "rematch_gone"){ if(rematchBtn){ rematchBtn.textContent = "Stranger is gone"; rematchBtn.disabled = true; } }
+      else if(d.t === "friend_req_in"){ showPop("req", d.nick); }
+      else if(d.t === "friend_invite"){ showPop("invite", d.nick); }
+      else if(d.t === "friend_added"){
+        var fl = loadFriends().filter(function(x){ return x.cid !== d.cid; });
+        fl.unshift({cid:d.cid, nick:d.nick}); saveFriends(fl);
+        addSys("🎉 " + d.nick + " is now your friend!");
+        playMsgSound();
+        notify("অচেনা আড্ডা", d.nick + " is now your friend!");
+      }
+      else if(d.t === "friend_declined"){ addSys("Friend request declined."); }
+      else if(d.t === "friend_already"){ addSys("You are already friends."); }
+      else if(d.t === "friend_gone"){ addSys("Stranger is gone. Request not sent."); }
+      else if(d.t === "friend_busy"){ alert("Friend is busy or offline right now."); renderFriends(null);
+        send({t:"friends_status", cids:loadFriends().map(function(x){ return x.cid; })}); }
+      else if(d.t === "friend_invite_declined"){ alert("Friend declined the chat invite."); }
+      else if(d.t === "friend_removed"){
+        saveFriends(loadFriends().filter(function(x){ return x.cid !== d.cid; }));
+      }
+      else if(d.t === "friends_status"){ renderFriends(d.online || []); }
       else if(d.t === "reported"){ addSys("Report sent. Thank you — we will review it."); }
       else if(d.t === "blocked"){ addSys("Stranger blocked. You will not meet them again."); }
       else if(d.t === "banned"){ addSys("You have been banned for breaking the rules."); state = "left"; setStatus("Banned"); }
@@ -916,12 +1165,13 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     $("msgs").innerHTML = '<div class="spinner"></div><div class="sys">একজন অচেনা মানুষ খুঁজছি…<br>Looking for someone who matches your choice.</div>';
     $("typing").textContent = "";
   }
-  function setMatched(){
-    state = "chatting"; chatLog = [];
+  function setMatched(isRematch, friendNick){
+    state = "chatting"; chatLog = []; rematchBtn = null;
+    show("screen-chat");
     setTitle("Chatting with a stranger");
     setStatus("connected");
     $("msgs").innerHTML = "";
-    addSys("You are now chatting with a random stranger. Say hi! 👋");
+    addSys(friendNick ? "You are now chatting with your friend " + friendNick + ". Say hi! 👋" : isRematch ? "You are chatting with the same stranger again. Say hi! 👋" : "You are now chatting with a random stranger. Say hi! 👋");
     addSys("🛡️ কখনো নিজের phone number, ঠিকানা বা personal তথ্য দেবেন না।");
     playMsgSound();
     notify("অচেনা আড্ডা", "Stranger connected! Say hi 👋");
@@ -936,23 +1186,25 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     store("oa_saved", JSON.stringify(saved.slice(0, 50)));
     return true;
   }
-  function partnerLeft(){
-    if(state !== "chatting") return;
-    state = "left";
-    setTitle("Stranger left");
-    setStatus("disconnected");
-    $("typing").textContent = "";
-    playLeftSound();
-    addSys("Stranger left the chat.", true);
+  function showOverCard(heading){
     var card = document.createElement("div"); card.className = "overcard";
     var h = document.createElement("h3");
-    h.textContent = "Chat over. Talk to someone new?";
+    h.textContent = heading;
+    rematchBtn = document.createElement("button");
+    rematchBtn.className = "rematchbtn";
+    rematchBtn.textContent = "Chat again with same stranger";
+    rematchBtn.onclick = function(){
+      rematchBtn.textContent = "Waiting for stranger…";
+      rematchBtn.disabled = true;
+      send({t:"rematch"});
+    };
     var row = document.createElement("div"); row.className = "row";
     var homeBtn = document.createElement("button"); homeBtn.textContent = "Home";
-    homeBtn.onclick = function(){ send({t:"end"}); state = "home"; show("screen-home"); };
+    homeBtn.onclick = function(){ send({t:"end"}); rematchBtn = null; state = "home"; show("screen-home"); };
     var newBtn = document.createElement("button");
     newBtn.className = "primary"; newBtn.textContent = "New chat";
     newBtn.onclick = function(){
+      rematchBtn = null;
       chatLog = []; setWaiting();
       send({t:"find", gender:prefs.gender, interest:prefs.interest, scope:prefs.scope, captcha:captchaToken});
     };
@@ -963,9 +1215,142 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
     saveBtn.onclick = function(){
       if(saveChat()) saveBtn.textContent = "✓ Saved on this phone";
     };
-    card.appendChild(h); card.appendChild(row); card.appendChild(saveBtn);
+    var friendBtn = document.createElement("button");
+    friendBtn.className = "friendbtn";
+    friendBtn.textContent = "➕ Add friend";
+    friendBtn.onclick = function(){ askAddFriend(friendBtn); };
+    card.appendChild(h); card.appendChild(rematchBtn);
+    card.appendChild(friendBtn);
+    card.appendChild(row); card.appendChild(saveBtn);
     $("msgs").appendChild(card); scrollMsgs();
   }
+  function rematchWant(){
+    if(state !== "left" || !rematchBtn) return;
+    rematchBtn.textContent = "Stranger wants to chat again! Tap to join";
+    rematchBtn.disabled = false;
+    playMsgSound();
+    notify("অচেনা আড্ডা", "Stranger wants to chat again! Tap to join");
+    scrollMsgs();
+  }
+  function partnerLeft(){
+    if(state !== "chatting") return;
+    state = "left";
+    setTitle("Stranger left");
+    setStatus("disconnected");
+    $("typing").textContent = "";
+    playLeftSound();
+    addSys("Stranger left the chat.", true);
+    showOverCard("Chat over. Talk to the same stranger again?");
+  }
+  function endChat(){
+    if(state !== "chatting"){ send({t:"end"}); state = "home"; show("screen-home"); return; }
+    send({t:"end"});
+    state = "left";
+    setTitle("Chat ended");
+    setStatus("disconnected");
+    $("typing").textContent = "";
+    addSys("You ended the chat.", true);
+    showOverCard("Chat over. Talk to the same stranger again?");
+  }
+
+  // ---- friends ----
+  function myNick(){
+    var n = store("oa_nick");
+    if(!n){
+      n = prompt("Choose a nickname for friends (not your real name):", "");
+      if(n === null) return null;
+      n = n.trim().slice(0, 24) || "Stranger";
+      store("oa_nick", n);
+    }
+    return n;
+  }
+  function loadFriends(){
+    try{ return JSON.parse(store("oa_friends") || "[]"); }catch(e){ return []; }
+  }
+  function saveFriends(list){ store("oa_friends", JSON.stringify(list.slice(0, 200))); }
+  function askAddFriend(btn){
+    var nick = myNick();
+    if(!nick) return;
+    if(btn){ btn.textContent = "Request sent ✓"; btn.disabled = true; }
+    send({t:"friend_req", nick:nick});
+    if(state === "chatting") addSys("Friend request sent.");
+  }
+  var popKind = null;
+  function showPop(kind, nick){
+    popKind = kind;
+    $("pop-ava").textContent = (nick || "?").charAt(0).toUpperCase();
+    $("pop-text").textContent = kind === "req"
+      ? nick + " wants to be your friend"
+      : nick + " wants to chat with you";
+    $("friend-pop").classList.remove("hidden");
+    playMsgSound();
+    notify("অচেনা আড্ডা", $("pop-text").textContent);
+  }
+  $("pop-accept").onclick = function(){
+    $("friend-pop").classList.add("hidden");
+    var nick = myNick() || "Stranger";
+    if(popKind === "req") send({t:"friend_accept", nick:nick});
+    else if(popKind === "invite"){
+      chatLog = []; show("screen-chat"); setWaiting();
+      send({t:"friend_invite_accept", nick:nick});
+    }
+    popKind = null;
+  };
+  $("pop-decline").onclick = function(){
+    $("friend-pop").classList.add("hidden");
+    if(popKind === "req") send({t:"friend_decline"});
+    else if(popKind === "invite") send({t:"friend_invite_decline"});
+    popKind = null;
+  };
+  function renderFriends(online){
+    var list = loadFriends();
+    var box = $("friends-list");
+    box.innerHTML = "";
+    if(!list.length){
+      box.innerHTML = '<p class="fine" style="text-align:left">No friends yet. Chat with a stranger and tap "Add friend".</p>';
+      return;
+    }
+    list.forEach(function(fr){
+      var isOn = online && online.indexOf(fr.cid) >= 0;
+      var row = document.createElement("div"); row.className = "friendrow";
+      var ava = document.createElement("div"); ava.className = "ava";
+      ava.textContent = (fr.nick || "?").charAt(0).toUpperCase();
+      var fn = document.createElement("div"); fn.className = "fn";
+      var b = document.createElement("b"); b.textContent = fr.nick;
+      var st = document.createElement("span");
+      st.textContent = online ? (isOn ? "● Online" : "○ Offline") : "Checking…";
+      if(isOn) st.className = "on";
+      fn.appendChild(b); fn.appendChild(st);
+      var chatBtn = document.createElement("button"); chatBtn.className = "fchat";
+      chatBtn.textContent = "Chat"; chatBtn.disabled = !isOn;
+      chatBtn.onclick = function(){
+        var nick = myNick(); if(!nick) return;
+        chatBtn.textContent = "Waiting…"; chatBtn.disabled = true;
+        send({t:"friend_chat", cid:fr.cid, nick:nick});
+      };
+      var rm = document.createElement("button"); rm.className = "frm"; rm.textContent = "✕";
+      rm.onclick = function(){
+        if(confirm("Remove " + fr.nick + " from friends?")){
+          saveFriends(loadFriends().filter(function(x){ return x.cid !== fr.cid; }));
+          send({t:"friend_remove", cid:fr.cid});
+          renderFriends(online);
+        }
+      };
+      row.appendChild(ava); row.appendChild(fn);
+      row.appendChild(chatBtn); row.appendChild(rm);
+      box.appendChild(row);
+    });
+  }
+  $("btn-friends").onclick = function(){
+    show("screen-friends");
+    renderFriends(null);
+    send({t:"friends_status", cids:loadFriends().map(function(x){ return x.cid; })});
+  };
+  $("friends-back").onclick = function(){ show("screen-home"); };
+  $("m-friend").onclick = function(){
+    if(state !== "chatting"){ addSys("Chat with a stranger first."); return; }
+    askAddFriend(null);
+  };
 
   function startFind(){
     show("screen-chat");
@@ -1074,11 +1459,7 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
   };
   document.addEventListener("click", function(){ $("menu").classList.add("hidden"); });
 
-  $("m-end").onclick = function(){
-    send({t:"end"});
-    state = "home";
-    show("screen-home");
-  };
+  $("m-end").onclick = function(){ endChat(); };
   $("m-report").onclick = function(){
     if(state !== "chatting"){ addSys("No stranger to report right now."); return; }
     if(confirm("Report this stranger? The chat will be saved for safety review.")) send({t:"report"});
@@ -1143,6 +1524,8 @@ h1{font-size:38px;line-height:1.15;margin-bottom:12px}
       '<button class="startbtn" style="margin-top:14px" id="fb-send">Send feedback</button>' +
       '<p id="fb-done" class="fine" style="margin-top:12px"></p>'],
     updates: ["Updates",
+      "<p><b>v1.3</b> — Friend requests: add a stranger as a friend with a nickname, see who is online, and chat again anytime. No real identity needed.</p>" +
+      "<p><b>v1.2</b> — Chat again with the same stranger: when a chat ends, both sides can tap one button to reconnect.</p>" +
       "<p><b>v1.1</b> — Message reactions, background notifications with sound, chat-over card, new chat header, captcha bot protection, and a funny sound when a stranger leaves.</p>" +
       "<p><b>v1.0</b> — অচেনা আড্ডা launched: random text chat, gender + interest matching, Worldwide / Only Bangladesh, report &amp; block, save chat on your phone, dark/light mode.</p>"],
     terms: ["Terms",
